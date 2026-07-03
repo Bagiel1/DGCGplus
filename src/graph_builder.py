@@ -1,0 +1,324 @@
+import numpy as np
+from sklearn.neighbors import BallTree
+import os
+import networkx as nx
+from matplotlib import pyplot as plt
+from scipy.spatial.distance import cdist
+from sklearn.metrics.pairwise import cosine_similarity
+
+# Removido: import config
+
+def run_ball_tree(features, k):
+    if not isinstance(features, np.ndarray):
+        raise ValueError('As features devem estar em formato numpy')
+    if features.ndim != 2:
+        raise ValueError('As features devem ser um vetor 2D (n_samples, n_features)')
+    
+    tree = BallTree(features)
+    _, ranked_lists = tree.query(features, k=k)
+    return ranked_lists
+
+def rbo_matrix(rks1, rks2, top_k):
+    stored = set()
+    r= 0.9
+    acum_inter = 0
+    score = 0
+    img1_leftover = set()
+    img2_leftover = set()
+
+    for k in range(top_k):
+        img1_elm = rks1[k]
+        img2_elm = rks2[k]
+
+        if img1_elm not in stored and img1_elm == img2_elm:
+            acum_inter += 1
+            stored.add(img1_elm)
+        else:
+            if img1_elm not in stored:
+                if img1_elm in img2_leftover:
+                    acum_inter += 1
+                    stored.add(img1_elm)
+                    img2_leftover.remove(img1_elm)
+                else:
+                    img1_leftover.add(img1_elm)
+            if img2_elm not in stored:
+                if img2_elm in img1_leftover:
+                    acum_inter += 1
+                    stored.add(img2_elm)
+                    img1_leftover.remove(img2_elm)
+                else:
+                    img2_leftover.add(img2_elm)
+
+        score += (r**k) * (acum_inter / (k + 1))
+
+    scrN = (1 - r) * score
+    return scrN
+
+def jaccardK_median(rks1, rks2, top_k):
+    scores = []
+    stored = set()
+    stored_img1 = set()
+    stored_img2 = set()
+    acum_inter = 0
+    img1_leftover = set()
+    img2_leftover = set()
+
+    for k in range(top_k):
+        img1_elm = rks1[k]
+        img2_elm = rks2[k]
+
+        if img1_elm not in stored and img1_elm == img2_elm:
+            acum_inter += 1
+            stored.add(img1_elm)
+            stored_img1.add(img1_elm)
+            stored_img2.add(img2_elm)
+        else:
+            if img1_elm not in stored:
+                if img1_elm in img2_leftover:
+                    acum_inter += 1
+                    stored.add(img1_elm)
+                    img2_leftover.remove(img1_elm)
+                    stored_img1.add(img1_elm)
+                else:
+                    img1_leftover.add(img1_elm)
+                    stored_img1.add(img1_elm)
+            if img2_elm not in stored:
+                if img2_elm in img1_leftover:
+                    acum_inter += 1
+                    stored.add(img2_elm)
+                    img1_leftover.remove(img2_elm)
+                    stored_img2.add(img2_elm)
+                else:
+                    img2_leftover.add(img2_elm)
+                    stored_img2.add(img2_elm)
+
+        denominador = len(stored_img1) + len(stored_img2) - acum_inter
+        if denominador > 0:
+            score = acum_inter / denominador
+            scores.append(score)
+
+    score= np.median(scores)
+    return score
+
+def jaccardK(rks1, rks2, top_k):
+    score = 0
+
+    x_leftover = set()
+    y_leftover = set()
+    stored = set()  
+    stored_x = set()
+    stored_y = set()
+    cur_inter = 0
+    for i in range(top_k):
+        x_elm = rks1[i]
+        y_elm = rks2[i]
+        if x_elm not in stored and x_elm == y_elm:
+            cur_inter += 1
+            stored.add(x_elm)
+            stored_x.add(x_elm)
+            stored_y.add(y_elm)
+        else:
+            if x_elm not in stored:
+                if x_elm in y_leftover:
+            
+                    cur_inter += 1
+                    stored.add(x_elm)
+                    stored_x.add(x_elm)
+                    y_leftover.remove(x_elm)
+                else:
+                    x_leftover.add(x_elm)
+                    stored_x.add(x_elm)
+            if y_elm not in stored:
+                if y_elm in x_leftover:
+        
+                    cur_inter += 1
+                    stored.add(y_elm)
+                    stored_y.add(y_elm)
+                    x_leftover.remove(y_elm)
+                else:
+                    y_leftover.add(y_elm)
+                    stored_y.add(y_elm)
+
+        score += cur_inter / (len(stored_x)+len(stored_y)-cur_inter)
+
+    return score / top_k
+
+def jaccardKMax(rks1, rks2, top_k):
+    stored = set()
+    stored_img1 = set()
+    stored_img2 = set()
+    acum_inter = 0
+    max_score=0 
+    score = 0
+    img1_leftover = set()
+    img2_leftover = set()
+
+    for k in range(top_k):
+        img1_elm = rks1[k]
+        img2_elm = rks2[k]
+
+        if img1_elm not in stored and img1_elm == img2_elm:
+            acum_inter += 1
+            stored.add(img1_elm)
+            stored_img1.add(img1_elm)
+            stored_img2.add(img2_elm)
+        else:
+            if img1_elm not in stored:
+                if img1_elm in img2_leftover:
+                    acum_inter += 1
+                    stored.add(img1_elm)
+                    img2_leftover.remove(img1_elm)
+                    stored_img1.add(img1_elm)
+                else:
+                    img1_leftover.add(img1_elm)
+                    stored_img1.add(img1_elm)
+            if img2_elm not in stored:
+                if img2_elm in img1_leftover:
+                    acum_inter += 1
+                    stored.add(img2_elm)
+                    img1_leftover.remove(img2_elm)
+                    stored_img2.add(img2_elm)
+                else:
+                    img2_leftover.add(img2_elm)
+                    stored_img2.add(img2_elm)
+
+        denominador = len(stored_img1) + len(stored_img2) - acum_inter
+        if denominador > 0:
+            score = acum_inter / denominador
+            if score > max_score:
+                max_score= score
+        
+    return max_score
+
+def compute_reciprocal_score(ranked_lists, index, top_k):
+    score = 0
+    rk1 = ranked_lists[index][:top_k]
+    for img1 in rk1:
+        rk2 = ranked_lists[img1][:top_k]
+        for img2 in rk2:
+            for k, current_img in enumerate(rk1):
+                if img2 == current_img:
+                    score += 1/(k+1)
+                    break
+    return (score/(top_k**2))
+
+def compute_authority_score(ranked_lists, index, top_k):
+    score = 0
+    rk1 = ranked_lists[index][:top_k]
+    for img1 in rk1:
+        rk2 = ranked_lists[img1][:top_k]
+        for img2 in rk2:
+            for current_img in rk1:
+                if img2 == current_img:
+                    score += 1
+                    break
+    return (score/(top_k**2))
+
+def compute_precis_score(ranked_lists, index, top_k, labels):
+    score= 0
+    img_org_class= labels[index]
+    rk1= ranked_lists[index][1:top_k+1]
+    for img1 in rk1:
+        if labels[img1] == img_org_class:
+            score += 1
+    score= score/top_k
+
+    return score
+
+def compute_correlation_matrix(ranked_lists, top_k, L, correlation_func):
+    """
+    Agora recebe 'L' como argumento em vez de buscar do estado global.
+    """
+    n_samples = len(ranked_lists)
+    correlation_matrix = np.zeros((n_samples, n_samples))
+
+    for i in range(n_samples):
+        for j in range(L): # Substituição do config.L
+            neighbor_j = ranked_lists[i][j]
+            score = correlation_func(ranked_lists[i], ranked_lists[neighbor_j], int(top_k))
+            correlation_matrix[i, neighbor_j] = score
+
+    max_val = np.max(correlation_matrix)
+    if max_val > 1:
+        print("MAX VAL > 1")
+
+    return correlation_matrix
+            
+def compute_coef_for_threshold(correlation_matrix, ranked_lists, threshold, k_graph):
+    n_samples = correlation_matrix.shape[0]
+    num_edges = 0
+
+    for i in range(n_samples):
+        for j in range(k_graph):
+            neighbor_idx = ranked_lists[i][j]
+            if correlation_matrix[i, neighbor_idx] > threshold:
+                num_edges += 1
+
+    # Gambiarra removida: Substituição do "200" hardcoded pelo parâmetro real k_graph
+    total_possible_edges = n_samples * k_graph
+    
+    return num_edges / total_possible_edges if total_possible_edges > 0 else 0
+
+def find_threshold(correlation_matrix, ranked_lists, k_graph, initial_threshold=0.5, target_density=(0.03, 0.04), max_iter= 10):
+    print(f"\n---Iniciando busca automática por limiar ideal ---")
+
+    low, high= 0.0, 1.0
+    best_threshold= initial_threshold
+    teste_limiar= False
+
+    for i in range(1, max_iter+1):
+        coef= compute_coef_for_threshold(correlation_matrix, ranked_lists, best_threshold, k_graph)
+        print(f'Iteração {i}: Limiar= {best_threshold:.4f}, Densidade= {coef:.4f}')
+
+        if target_density[0] <= coef <= target_density[1]:
+            print(f"\nEncontrado Limiar ideal dentro do intervalo alvo em {i} iterações.")
+            return best_threshold, coef, teste_limiar
+        
+        if coef < target_density[0]:
+            high= best_threshold
+            best_threshold= (low + high)/2
+        else:
+            low= best_threshold
+            best_threshold= (low + high)/2
+
+    print("\nBusca finalizada. Não foi possível convergir para o intervalo exato.")
+    print(f"\nRetornando o limiar mais próximo encontrado: {best_threshold:.4f}")
+    print("\nFazendo grafico para entender")
+    teste_limiar= True
+    return best_threshold, coef, teste_limiar
+
+def matrix_dist(feats):
+
+    dist_matrix= cdist(feats, feats, metric='euclidean')
+    robust_max = np.percentile(dist_matrix, 95) 
+    dists_norm = np.clip(dist_matrix, 0, robust_max) / robust_max
+    
+    similarity_matrix= 1 - dists_norm
+
+    #similarity_matrix= 1/(dist_matrix + 1e-7)
+    #similarity_matrix = similarity_matrix / np.max(similarity_matrix)
+
+    #sigma= np.mean(dist_matrix)
+    #similarity_matrix= np.exp(-(dist_matrix**2) / (2*sigma**2))
+
+    #similarity_matrix= cosine_similarity(feats)
+    #similarity_matrix[similarity_matrix<0]= 0
+
+    return similarity_matrix
+
+
+def compute_matrix_efec(efec, feat):
+    efec_np= np.array(efec)
+
+    #dist_matrix= cdist(feat, feat, metric= 'euclidean')
+    #robust_max= np.percentile(dist_matrix, 95)
+    #dist_norm= np.clip(dist_matrix, 0, robust_max)/robust_max
+
+    ponder_matrix= (efec_np[:, None] +  efec_np)/2
+
+    #soma_dist= dist_matrix + dist_matrix.T
+    #termo_dist= (1.0/(dist_norm + 1.0))
+
+    #ponder_matrix= ponder_matrix
+
+    return ponder_matrix
